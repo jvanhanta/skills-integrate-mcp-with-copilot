@@ -5,11 +5,16 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+import hashlib
+import json
+import secrets
 import os
 from pathlib import Path
+from typing import Optional
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -18,6 +23,63 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+current_dir = Path(__file__).parent
+with open(current_dir / "users.json", "r", encoding="utf-8") as users_file:
+    users = json.load(users_file)
+
+sessions = {}
+STAFF_ROLES = {"club_leader", "faculty_advisor", "administrator"}
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def get_current_user(x_session_token: Optional[str] = Header(default=None)):
+    if not x_session_token or x_session_token not in sessions:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return sessions[x_session_token]
+
+
+def password_matches(password: str, password_hash: str) -> bool:
+    return secrets.compare_digest(
+        hashlib.sha256(password.encode("utf-8")).hexdigest(),
+        password_hash,
+    )
+
+
+@app.post("/auth/login")
+def login(credentials: LoginRequest):
+    account = users.get(credentials.email.lower())
+    if not account or not password_matches(
+        credentials.password,
+        account["password_sha256"],
+    ):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = secrets.token_urlsafe(32)
+    user = {
+        "email": credentials.email.lower(),
+        "name": account["name"],
+        "role": account["role"],
+    }
+    sessions[token] = user
+    return {"token": token, "user": user}
+
+
+@app.get("/auth/me")
+def auth_me(x_session_token: Optional[str] = Header(default=None)):
+    return get_current_user(x_session_token)
+
+
+@app.post("/auth/logout")
+def logout(x_session_token: Optional[str] = Header(default=None)):
+    if x_session_token:
+        sessions.pop(x_session_token, None)
+    return {"message": "Logged out"}
+
 
 # In-memory activity database
 activities = {
@@ -89,7 +151,14 @@ def get_activities():
 
 
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
+def signup_for_activity(
+    activity_name: str,
+    email: str,
+    x_session_token: Optional[str] = Header(default=None),
+):
+    user = get_current_user(x_session_token)
+    if user["role"] not in STAFF_ROLES and email.lower() != user["email"]:
+        raise HTTPException(status_code=403, detail="Students can only manage their own registration")
     """Sign up a student for an activity"""
     # Validate activity exists
     if activity_name not in activities:
@@ -97,6 +166,7 @@ def signup_for_activity(activity_name: str, email: str):
 
     # Get the specific activity
     activity = activities[activity_name]
+    email = email.lower()
 
     # Validate student is not already signed up
     if email in activity["participants"]:
@@ -105,13 +175,23 @@ def signup_for_activity(activity_name: str, email: str):
             detail="Student is already signed up"
         )
 
+    if len(activity["participants"]) >= activity["max_participants"]:
+        raise HTTPException(status_code=400, detail="Activity is full")
+
     # Add student
     activity["participants"].append(email)
     return {"message": f"Signed up {email} for {activity_name}"}
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(
+    activity_name: str,
+    email: str,
+    x_session_token: Optional[str] = Header(default=None),
+):
+    user = get_current_user(x_session_token)
+    if user["role"] not in STAFF_ROLES and email.lower() != user["email"]:
+        raise HTTPException(status_code=403, detail="Students can only manage their own registration")
     """Unregister a student from an activity"""
     # Validate activity exists
     if activity_name not in activities:
@@ -119,6 +199,7 @@ def unregister_from_activity(activity_name: str, email: str):
 
     # Get the specific activity
     activity = activities[activity_name]
+    email = email.lower()
 
     # Validate student is signed up
     if email not in activity["participants"]:
