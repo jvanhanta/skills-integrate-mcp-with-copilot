@@ -1,0 +1,22 @@
+{
+  "student@mergington.edu": {
+    "name": "Student User",
+    "password_sha256": "703b0a3d6ad75b649a28adde7d83c6251da457549263bc7ff45ec709b0a8448b",
+    "role": "student"
+  },
+  "club-leader@mergington.edu": {
+    "name": "Club Leader",
+    "password_sha256": "31474b031f9ce2904183ddcb9dcd608600d1cf34485299a872707f3f6ef3e6c5",
+    "role": "club_leader"
+  },
+  "advisor@mergington.edu": {
+    "name": "Faculty Advisor",
+    "password_sha256": "ba3f11752051adbe676a006ca8eb470bcd5981164595590c2aad9a8646c08164",
+    "role": "faculty_advisor"
+  },
+  "admin@mergington.edu": {
+    "name": "Administrator",
+    "password_sha256": "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9",
+    "role": "administrator"
+  }
+}
